@@ -109,6 +109,7 @@ export const QUICK_PANTRY_SUGGESTIONS = [
 
 export const FILTER_OPTIONS = [
   { id: 'quick', label: 'מהיר (עד 25 דק׳)', shortLabel: 'מהיר', emoji: '⚡' },
+  { id: 'highProtein', label: 'הרבה חלבון', shortLabel: 'הרבה חלבון', emoji: '💪' },
   { id: 'meat', label: 'בשרי / עוף', shortLabel: 'בשרי/עוף', emoji: '🍗' },
   { id: 'dairy', label: 'חלבי', shortLabel: 'חלבי', emoji: '🧀' },
   { id: 'vegetarian', label: 'צמחוני', shortLabel: 'צמחוני', emoji: '🥗' },

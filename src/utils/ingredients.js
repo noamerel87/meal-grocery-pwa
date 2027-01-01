@@ -173,6 +173,65 @@ export function buildDislikedSet(dislikedItems = []) {
 }
 
 /**
+ * Estimates protein richness per serving from core recipe ingredients.
+ * Returns true for genuinely high-protein meals (~20g+ protein/serving).
+ */
+export function isHighProteinRecipe(recipe) {
+  if (!recipe) return false;
+  if (recipe.highProtein === true || recipe.dietTags?.includes('highProtein')) {
+    return true;
+  }
+
+  const baseServings = recipe.servings || 2;
+  let proteinGramsTotal = 0;
+
+  for (const ing of recipe.ingredients || []) {
+    const name = normalizeIngredientName(ing.name);
+    const amt = Number(ing.amount) || 0;
+    const unit = ing.unit || '';
+
+    // Lean meat, poultry & fish (~22g protein per 100g)
+    if (
+      /חזה עוף|פרגיות|עוף טחון|בשר בקר טחון|פילה סלמון|פילה דג לבן/.test(name) &&
+      unit === 'גרם'
+    ) {
+      proteinGramsTotal += (amt / 100) * 22;
+    } else if (/כרעיים|שוקי עוף/.test(name) && unit === 'גרם') {
+      // bone-in ~14g protein per 100g raw
+      proteinGramsTotal += (amt / 100) * 14;
+    } else if (name === 'טונה משומרת' && unit === 'קופסאות') {
+      proteinGramsTotal += amt * 26;
+    } else if (name === 'ביצים' && unit === 'יח׳') {
+      proteinGramsTotal += amt * 6.5;
+    } else if (name === 'טופו' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 14;
+    } else if (name === 'קוטג׳' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 11;
+    } else if (name === 'גבינת חלומי' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 22;
+    } else if (name === 'גבינה צהובה' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 24;
+    } else if (name === 'גבינה בולגרית' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 14;
+    } else if (name === 'גבינה לבנה' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 9;
+    } else if (name === 'יוגורט' && unit === 'גרם') {
+      proteinGramsTotal += (amt / 100) * 6;
+    } else if (/עדשים/.test(name) && unit === 'כוסות') {
+      proteinGramsTotal += amt * 36; // dry cup of lentils
+    } else if (/גרגירי חומוס|שעועית/.test(name) && unit === 'כוסות') {
+      proteinGramsTotal += amt * 15; // cooked cup
+    } else if (name === 'קינואה' && unit === 'כוסות') {
+      proteinGramsTotal += amt * 24; // dry cup
+    } else if (name === 'חמאת בוטנים' && unit === 'כפות') {
+      proteinGramsTotal += amt * 4;
+    }
+  }
+
+  return proteinGramsTotal / baseServings >= 20;
+}
+
+/**
  * Returns true if the recipe contains any CORE (non-optional) ingredient
  * that the user marked as disliked ("לא אוהבת").
  * Optional ingredients that are disliked do NOT block the recipe — they are auto-removed!
@@ -269,7 +328,9 @@ export function buildShoppingList(state, recipesById) {
   const pantrySet = buildPantrySet(state.pantryItems);
   const dislikedSet = buildDislikedSet(state.dislikedIngredients);
   const aggregated = new Map();
+  const seenBatchIds = new Set();
   let plannedMealsCount = 0;
+  let uniqueCookingBatches = 0;
 
   for (const [, entry] of Object.entries(state.weeklyMenu || {})) {
     if (!entry || !entry.recipeId) continue;
@@ -277,6 +338,16 @@ export function buildShoppingList(state, recipesById) {
     if (!recipe) continue;
 
     plannedMealsCount += 1;
+
+    // If this meal shares a single cooking batch with another day/slot
+    // (e.g., cooking 4 servings on Tuesday that also covers Wednesday lunch),
+    // count its ingredients ONLY ONCE in the shopping list!
+    if (entry.batchId) {
+      if (seenBatchIds.has(entry.batchId)) continue;
+      seenBatchIds.add(entry.batchId);
+    }
+
+    uniqueCookingBatches += 1;
     const servings = entry.servings || recipe.servings || 2;
     const scaled = scaleRecipeIngredients(recipe, servings);
     const manualExcluded =
@@ -379,6 +450,7 @@ export function buildShoppingList(state, recipesById) {
     atHomeItems: atHomeItems.sort((a, b) => a.name.localeCompare(b.name, 'he')),
     dismissedItems,
     plannedMealsCount,
+    uniqueCookingBatches,
     totalActive,
     checkedCount,
     remainingCount,

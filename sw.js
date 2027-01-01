@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ma-ochlim-pwa-v6';
+const CACHE_NAME = 'ma-ochlim-pwa-v7';
 
 const APP_SHELL_ASSETS = [
   './',

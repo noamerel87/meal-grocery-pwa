@@ -1842,6 +1842,61 @@ textarea {
   color: var(--clay-dark);
 }
 
+.slot-pick-btn.selected {
+  background: var(--sage);
+  border-color: var(--sage);
+  color: #FFFDFB;
+  box-shadow: 0 4px 12px rgba(104, 122, 94, 0.25);
+}
+
+.batch-mode-card {
+  background: var(--sage-tint);
+  border: 1px solid rgba(104, 122, 94, 0.28);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.batch-mode-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.batch-option-btn {
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: all 0.15s ease;
+}
+
+.batch-option-btn strong {
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.batch-option-btn span {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}
+
+.batch-option-btn.active {
+  background: var(--sage);
+  border-color: var(--sage);
+}
+
+.batch-option-btn.active strong,
+.batch-option-btn.active span {
+  color: #FFFDFB;
+}
+
 /* Toast */
 .toast {
   position: fixed;
