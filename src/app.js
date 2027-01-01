@@ -14,6 +14,7 @@ import {
   scaleRecipeIngredients,
   buildPantrySet,
   buildDislikedSet,
+  isHighProteinRecipe,
   recipeConflictsWithDislikes,
   getExcludedOptionalKeys,
   rankRecipesByPantry,
@@ -212,7 +213,8 @@ function getFilteredRecipes(mealTypeOverride = null) {
   const mealType = mealTypeOverride || state.preferences.mealType || 'both';
   const filters = state.preferences.filters || [];
   const wantsQuick = filters.includes('quick');
-  const dietFilters = filters.filter((f) => f !== 'quick');
+  const wantsHighProtein = filters.includes('highProtein');
+  const dietFilters = filters.filter((f) => f !== 'quick' && f !== 'highProtein');
   const dislikedSet = buildDislikedSet(state.dislikedIngredients);
 
   return getAllRecipes().filter((recipe) => {
@@ -223,6 +225,9 @@ function getFilteredRecipes(mealTypeOverride = null) {
       return false;
     }
     if (wantsQuick && recipe.prepMinutes > 25) {
+      return false;
+    }
+    if (wantsHighProtein && !isHighProteinRecipe(recipe)) {
       return false;
     }
     if (dietFilters.length > 0) {
@@ -379,6 +384,10 @@ function renderRecipeCardHtml(recipe, options = {}) {
       ? `<span class="badge badge-butter">מהיר להכנה</span>`
       : '';
 
+  const proteinBadge = isHighProteinRecipe(recipe)
+    ? `<span class="badge badge-sage">הרבה חלבון</span>`
+    : '';
+
   const multiplierNote =
     multiplier !== 1
       ? `כמויות מותאמות ל-${servings} מנות (×${multiplier})`
@@ -496,6 +505,7 @@ function renderRecipeCardHtml(recipe, options = {}) {
         <div class="recipe-meta-row">
           <span class="badge badge-neutral">${ICONS.clock} ${recipe.prepMinutes} דקות</span>
           ${quickBadge}
+          ${proteinBadge}
           ${dietBadges}
         </div>
       </div>
@@ -1050,6 +1060,14 @@ function renderWeeklyMenuScreen() {
   const plannedCount = Object.keys(state.weeklyMenu || {}).length;
   const shopping = buildShoppingList(state, getRecipesById());
 
+  // Count how many slots share each batchId so we can badge shared cooking batches
+  const batchCounts = {};
+  for (const entry of Object.values(state.weeklyMenu || {})) {
+    if (entry?.batchId) {
+      batchCounts[entry.batchId] = (batchCounts[entry.batchId] || 0) + 1;
+    }
+  }
+
   const ribbonPills = [
     `<button type="button" class="day-pill ${ui.selectedMenuDay === 'all' ? 'active' : ''}" data-action="filter-menu-day" data-day="all">כל השבוע</button>`,
     ...WEEKDAYS.map((day) => {
@@ -1088,10 +1106,17 @@ function renderWeeklyMenuScreen() {
             entry.excludedIngredients || [],
             buildDislikedSet(state.dislikedIngredients)
           ).size;
+          const isSharedBatch = Boolean(entry.batchId && batchCounts[entry.batchId] >= 2);
+          const sharedBadge = isSharedBatch
+            ? `<span class="badge badge-sage" style="font-size:0.68rem;">${entry.isLeftover ? 'מאותה הכנה' : 'הכנה משותפת'}</span>`
+            : '';
           return `
             <div class="tasting-card slot-${slot.id}">
               <div class="tasting-top">
-                <span class="meal-course-label ${slot.id}">${slotIcon}<span>ארוחת ${slot.label}</span></span>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span class="meal-course-label ${slot.id}">${slotIcon}<span>ארוחת ${slot.label}</span></span>
+                  ${sharedBadge}
+                </div>
                 <div class="slot-actions">
                   <button
                     type="button"
@@ -1121,7 +1146,7 @@ function renderWeeklyMenuScreen() {
                 data-recipe-id="${recipe.id}"
               >
                 <span class="tasting-recipe-title">${escapeHtml(recipe.title)}</span>
-                <span class="tasting-recipe-meta">${servings} מנות · ${recipe.prepMinutes} דק׳${removedCount > 0 ? ` · ללא ${removedCount} רכיבים` : ''}</span>
+                <span class="tasting-recipe-meta">${isSharedBatch && entry.isLeftover ? `מאותן ${servings} מנות` : `${servings} מנות`} · ${recipe.prepMinutes} דק׳${removedCount > 0 ? ` · ללא ${removedCount} רכיבים` : ''}</span>
               </button>
             </div>
           `;
@@ -1375,7 +1400,9 @@ function renderShoppingScreen() {
       <p class="screen-lead">
         ${
           shopping.plannedMealsCount > 0
-            ? `הוכנה אוטומטית מ-${shopping.plannedMealsCount} ארוחות בתפריט השבועי · נשארו ${shopping.remainingCount} פריטים לקנייה`
+            ? shopping.uniqueCookingBatches < shopping.plannedMealsCount
+              ? `הוכנה מ-${shopping.uniqueCookingBatches} הכנות (שמספיקות ל-${shopping.plannedMealsCount} ארוחות) · נשארו ${shopping.remainingCount} פריטים לקנייה`
+              : `הוכנה אוטומטית מ-${shopping.plannedMealsCount} ארוחות בתפריט השבועי · נשארו ${shopping.remainingCount} פריטים לקנייה`
             : shopping.totalActive > 0
               ? `נשארו ${shopping.remainingCount} פריטים לקנייה · סומנו ${shopping.checkedCount}`
               : 'הוסיפו ארוחות לתפריט השבועי כדי שנכין עבורכם רשימת קניות מאוחדת'
@@ -1494,6 +1521,9 @@ function renderModal() {
     }
     const servings = getServingsForRecipe(recipe.id);
     const todayId = getTodayWeekdayId();
+    const selectedSlots = ui.modal.selectedSlots || [];
+    const selectedSet = new Set(selectedSlots);
+    const sharedBatch = ui.modal.sharedBatch !== false; // default true
 
     const rowsHtml = WEEKDAYS.map((day) => {
       const lunchKey = getSlotKey(day.id, 'lunch');
@@ -1502,6 +1532,8 @@ function renderModal() {
       const dinnerEntry = state.weeklyMenu?.[dinnerKey];
       const lunchTitle = lunchEntry ? recipesMap[lunchEntry.recipeId]?.title : '';
       const dinnerTitle = dinnerEntry ? recipesMap[dinnerEntry.recipeId]?.title : '';
+      const lunchSel = selectedSet.has(lunchKey);
+      const dinnerSel = selectedSet.has(dinnerKey);
 
       return `
         <div class="day-picker-row">
@@ -1510,27 +1542,62 @@ function renderModal() {
           </span>
           <button
             type="button"
-            class="slot-pick-btn ${lunchEntry ? 'occupied' : ''}"
-            data-action="assign-to-slot"
-            data-day-id="${day.id}"
-            data-slot-id="lunch"
-            data-recipe-id="${recipe.id}"
+            class="slot-pick-btn ${lunchSel ? 'selected' : lunchEntry ? 'occupied' : ''}"
+            data-action="toggle-pick-slot"
+            data-slot-key="${lunchKey}"
           >
-            ${lunchEntry ? escapeHtml(lunchTitle) : 'צהריים'}
+            ${lunchSel ? '✓ צהריים' : lunchEntry ? escapeHtml(lunchTitle) : 'צהריים'}
           </button>
           <button
             type="button"
-            class="slot-pick-btn ${dinnerEntry ? 'occupied' : ''}"
-            data-action="assign-to-slot"
-            data-day-id="${day.id}"
-            data-slot-id="dinner"
-            data-recipe-id="${recipe.id}"
+            class="slot-pick-btn ${dinnerSel ? 'selected' : dinnerEntry ? 'occupied' : ''}"
+            data-action="toggle-pick-slot"
+            data-slot-key="${dinnerKey}"
           >
-            ${dinnerEntry ? escapeHtml(dinnerTitle) : 'ערב'}
+            ${dinnerSel ? '✓ ערב' : dinnerEntry ? escapeHtml(dinnerTitle) : 'ערב'}
           </button>
         </div>
       `;
     }).join('');
+
+    const selCount = selectedSlots.length;
+    const batchModeHtml =
+      selCount >= 2
+        ? `
+          <div class="batch-mode-card">
+            <span class="control-label" style="color:var(--sage-dark);">נבחרו ${selCount} ארוחות — איך לחשב בקניות?</span>
+            <div class="batch-mode-options">
+              <button
+                type="button"
+                class="batch-option-btn ${sharedBatch ? 'active' : ''}"
+                data-action="set-pick-batch-mode"
+                data-shared="1"
+              >
+                <strong>הכנה אחת שמספיקה להכל</strong>
+                <span>${servings} מנות סה״כ בקניות</span>
+              </button>
+              <button
+                type="button"
+                class="batch-option-btn ${!sharedBatch ? 'active' : ''}"
+                data-action="set-pick-batch-mode"
+                data-shared="0"
+              >
+                <strong>הכנה נפרדת לכל ארוחה</strong>
+                <span>${servings * selCount} מנות בקניות</span>
+              </button>
+            </div>
+          </div>
+        `
+        : '';
+
+    let confirmLabel = 'בחרי ארוחה אחת או יותר למעלה';
+    if (selCount === 1) {
+      confirmLabel = `שבץ בתפריט (${servings} מנות)`;
+    } else if (selCount >= 2) {
+      confirmLabel = sharedBatch
+        ? `שבץ ב-${selCount} ארוחות — הכנה אחת (${servings} מנות בקניות)`
+        : `שבץ ב-${selCount} ארוחות (${servings * selCount} מנות בקניות)`;
+    }
 
     contentHtml = `
       <div class="modal-sheet">
@@ -1543,7 +1610,7 @@ function renderModal() {
           <div class="card-soft" style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
             <div>
               <strong style="font-family:var(--font-serif); font-size:1.08rem;">${escapeHtml(recipe.title)}</strong>
-              <div style="font-size:0.8rem; color:var(--text-secondary);">המצרכים יתאחדו אוטומטית בקניות</div>
+              <div style="font-size:0.8rem; color:var(--text-secondary);">אפשר לסמן כמה ימים/ארוחות לאותה הכנה</div>
             </div>
             <div class="stepper">
               <button type="button" class="stepper-btn" data-action="servings-dec" data-recipe-id="${recipe.id}">−</button>
@@ -1553,7 +1620,17 @@ function renderModal() {
           </div>
 
           <div class="day-picker-list">${rowsHtml}</div>
-          <p class="section-subtitle" style="text-align:center;">משבצות מודגשות בחמרה-חול כבר תפוסות — לחיצה תחליף את המנה</p>
+          ${batchModeHtml}
+
+          <button
+            type="button"
+            class="btn btn-primary btn-block"
+            data-action="confirm-assign-slots"
+            ${selCount === 0 ? 'disabled' : ''}
+          >
+            ${confirmLabel}
+          </button>
+          <p class="section-subtitle" style="text-align:center;">משבצות מודגשות בחמרה-חול כבר תפוסות — סימונן יחליף את המנה</p>
         </div>
       </div>
     `;
@@ -1957,8 +2034,17 @@ async function handleAction(actionEl) {
     case 'update-slot-servings': {
       const slotKey = actionEl.dataset.slotKey;
       const recipeId = actionEl.dataset.recipeId;
-      if (state.weeklyMenu[slotKey]) {
-        state.weeklyMenu[slotKey].servings = getServingsForRecipe(recipeId);
+      const nextServings = getServingsForRecipe(recipeId);
+      const targetEntry = state.weeklyMenu[slotKey];
+      if (targetEntry) {
+        targetEntry.servings = nextServings;
+        if (targetEntry.batchId) {
+          for (const entry of Object.values(state.weeklyMenu)) {
+            if (entry?.batchId === targetEntry.batchId) {
+              entry.servings = nextServings;
+            }
+          }
+        }
       }
       closeModal();
       showToast('מספר המנות עודכן והקניות חושבו מחדש');
@@ -2007,8 +2093,16 @@ async function handleAction(actionEl) {
 
       let removed = true;
       if (slotKey && state.weeklyMenu?.[slotKey]) {
-        const res = toggleKeyInArray(state.weeklyMenu[slotKey].excludedIngredients || []);
-        state.weeklyMenu[slotKey].excludedIngredients = res.list;
+        const targetEntry = state.weeklyMenu[slotKey];
+        const res = toggleKeyInArray(targetEntry.excludedIngredients || []);
+        targetEntry.excludedIngredients = res.list;
+        if (targetEntry.batchId) {
+          for (const entry of Object.values(state.weeklyMenu)) {
+            if (entry?.batchId === targetEntry.batchId) {
+              entry.excludedIngredients = [...res.list];
+            }
+          }
+        }
         removed = res.removed;
       } else {
         if (!state.recipeExcludedOptional) state.recipeExcludedOptional = {};
@@ -2023,7 +2117,81 @@ async function handleAction(actionEl) {
     }
 
     case 'open-add-to-menu': {
-      openModal({ type: 'pick-slot', recipeId: actionEl.dataset.recipeId });
+      openModal({
+        type: 'pick-slot',
+        recipeId: actionEl.dataset.recipeId,
+        selectedSlots: [],
+        sharedBatch: true,
+      });
+      break;
+    }
+
+    case 'toggle-pick-slot': {
+      if (ui.modal?.type !== 'pick-slot') break;
+      const key = actionEl.dataset.slotKey;
+      const list = ui.modal.selectedSlots || [];
+      const idx = list.indexOf(key);
+      if (idx >= 0) {
+        list.splice(idx, 1);
+      } else {
+        list.push(key);
+      }
+      ui.modal.selectedSlots = list;
+      renderModal();
+      break;
+    }
+
+    case 'set-pick-batch-mode': {
+      if (ui.modal?.type !== 'pick-slot') break;
+      ui.modal.sharedBatch = actionEl.dataset.shared === '1';
+      renderModal();
+      break;
+    }
+
+    case 'confirm-assign-slots': {
+      if (ui.modal?.type !== 'pick-slot') break;
+      const recipeId = ui.modal.recipeId;
+      const selectedSlots = ui.modal.selectedSlots || [];
+      if (selectedSlots.length === 0) break;
+
+      const servings = getServingsForRecipe(recipeId);
+      const excludedIngredients = [...(state.recipeExcludedOptional?.[recipeId] || [])];
+      const isShared = selectedSlots.length >= 2 && ui.modal.sharedBatch !== false;
+      const batchId = isShared
+        ? `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+        : null;
+
+      // Sort selected slots in chronological weekday + meal order so primary slot is the earliest
+      const dayOrder = Object.fromEntries(WEEKDAYS.map((d, i) => [d.id, i]));
+      const orderedSlots = [...selectedSlots].sort((a, b) => {
+        const [da, sa] = a.split('_');
+        const [db, sb] = b.split('_');
+        if (dayOrder[da] !== dayOrder[db]) return dayOrder[da] - dayOrder[db];
+        return sa === 'lunch' ? -1 : 1;
+      });
+
+      orderedSlots.forEach((slotKey, index) => {
+        state.weeklyMenu[slotKey] = {
+          recipeId,
+          servings,
+          excludedIngredients: [...excludedIngredients],
+          ...(batchId ? { batchId, isLeftover: index > 0 } : {}),
+          addedAt: new Date().toISOString(),
+        };
+      });
+
+      closeModal();
+      if (orderedSlots.length === 1) {
+        const [dayId, slotId] = orderedSlots[0].split('_');
+        const dayLabel = WEEKDAYS.find((d) => d.id === dayId)?.label || '';
+        const slotLabel = MEAL_SLOTS.find((s) => s.id === slotId)?.label || '';
+        showToast(`נוסף ליום ${dayLabel} (${slotLabel})`);
+      } else if (isShared) {
+        showToast(`שובץ ב-${orderedSlots.length} ארוחות (הכנה אחת של ${servings} מנות בקניות)`);
+      } else {
+        showToast(`שובץ ב-${orderedSlots.length} ארוחות נפרדות`);
+      }
+      await persistAndRender();
       break;
     }
 
