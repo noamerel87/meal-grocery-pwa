@@ -129,10 +129,10 @@ function getSlotKey(dayId, slotId) {
   return `${dayId}_${slotId}`;
 }
 
+const DEFAULT_SERVINGS = 4;
+
 function getServingsForRecipe(recipeId) {
-  const recipe = getRecipesById()[recipeId];
-  if (!recipe) return 2;
-  return ui.servingsOverride[recipeId] || recipe.servings || 2;
+  return ui.servingsOverride[recipeId] || DEFAULT_SERVINGS;
 }
 
 function getDietLabel(tag) {
@@ -381,7 +381,7 @@ function renderRecipeCardHtml(recipe, options = {}) {
 
   const multiplierNote =
     multiplier !== 1
-      ? `כמויות מחושבות ×${multiplier}`
+      ? `כמויות מותאמות ל-${servings} מנות (×${multiplier})`
       : `לפי המתכון המקורי (${baseServings} מנות)`;
 
   const activeIngredientsCount = scaledIngredients.filter(
@@ -1688,7 +1688,7 @@ function renderModal() {
               </div>
               <div class="form-field">
                 <label class="control-label" for="cr-servings">מספר מנות</label>
-                <input id="cr-servings" class="text-input" type="number" min="1" max="12" value="3" required />
+                <input id="cr-servings" class="text-input" type="number" min="1" max="12" value="4" required />
               </div>
             </div>
 
@@ -2093,7 +2093,7 @@ async function handleAction(actionEl) {
       if (picked) {
         state.weeklyMenu[slotKey] = {
           recipeId: picked.id,
-          servings: picked.servings,
+          servings: DEFAULT_SERVINGS,
           excludedIngredients: [...(state.recipeExcludedOptional?.[picked.id] || [])],
           addedAt: new Date().toISOString(),
         };
@@ -2122,7 +2122,7 @@ async function handleAction(actionEl) {
             used.add(picked.id);
             state.weeklyMenu[slotKey] = {
               recipeId: picked.id,
-              servings: picked.servings,
+              servings: DEFAULT_SERVINGS,
               excludedIngredients: [...(state.recipeExcludedOptional?.[picked.id] || [])],
               addedAt: new Date().toISOString(),
             };
@@ -2359,7 +2359,7 @@ document.addEventListener('submit', async (event) => {
     const mealVal = document.getElementById('cr-meal')?.value || 'both';
     const dietVal = document.getElementById('cr-diet')?.value || 'vegetarian';
     const prepMinutes = Math.max(5, parseInt(document.getElementById('cr-time')?.value || '25', 10));
-    const servings = Math.max(1, parseInt(document.getElementById('cr-servings')?.value || '3', 10));
+    const servings = Math.max(1, parseInt(document.getElementById('cr-servings')?.value || '4', 10));
     const ingRaw = document.getElementById('cr-ingredients')?.value || '';
     const stepsRaw = document.getElementById('cr-steps')?.value || '';
     if (!title) return;
