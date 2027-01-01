@@ -1082,7 +1082,7 @@ function renderWeeklyMenuScreen() {
         const slotIcon = slot.id === 'lunch' ? ICONS.sun : ICONS.moon;
 
         if (recipe) {
-          const servings = entry.servings || recipe.servings;
+          const servings = entry.servings || DEFAULT_SERVINGS;
           const removedCount = getExcludedOptionalKeys(
             recipe,
             entry.excludedIngredients || [],
@@ -1585,7 +1585,7 @@ function renderModal() {
               <div class="mini-meta">
                 <span>${r.prepMinutes} דק׳</span>
                 <span>·</span>
-                <span>${r.servings} מנות</span>
+                <span>${DEFAULT_SERVINGS} מנות</span>
               </div>
             </div>
             <span class="badge badge-sage">בחר</span>
@@ -2283,16 +2283,17 @@ document.getElementById('btn-refresh-app')?.addEventListener('click', async (eve
   try {
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
     }
     if ('caches' in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k).catch(() => {})));
     }
   } catch {
-    // fallback to plain reload
+    // fallback to reload
   }
-  window.location.reload();
+  const cleanUrl = `${window.location.origin}${window.location.pathname}?v=${Date.now()}`;
+  window.location.replace(cleanUrl);
 });
 
 document.addEventListener('keydown', (event) => {

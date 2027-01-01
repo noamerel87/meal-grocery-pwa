@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ma-ochlim-pwa-v5';
+const CACHE_NAME = 'ma-ochlim-pwa-v6';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -40,41 +40,21 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-first with cache fallback: always serves the latest update when online,
+// and seamlessly works offline at the supermarket when there is no reception.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
-    // Network-first with cache fallback for fonts/CDN assets
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request))
-    );
-    return;
-  }
-
-  // Stale-while-revalidate for local app shell
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+    fetch(request, { cache: 'no-cache' })
+      .then((response) => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(request))
   );
 });
