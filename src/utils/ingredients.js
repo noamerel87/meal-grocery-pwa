@@ -63,6 +63,12 @@ const INGREDIENT_ALIASES = {
   'שעועית לבנה': 'שעועית לבנה מבושלת',
   'שעועית אדומה': 'שעועית אדומה מבושלת',
   דג: 'פילה דג לבן',
+  דגים: 'פילה דג לבן',
+  חלומי: 'גבינת חלומי',
+  יוגורט: 'יוגורט',
+  ניוקי: 'ניוקי',
+  'צ׳ילי מתוק': 'רוטב צ׳ילי מתוק',
+  'חמאת בוטנים': 'חמאת בוטנים',
 };
 
 export function normalizeIngredientName(rawName) {
@@ -162,18 +168,60 @@ export function buildPantrySet(pantryItems = []) {
   return new Set(pantryItems.map((item) => getIngredientKey(item)));
 }
 
+export function buildDislikedSet(dislikedItems = []) {
+  return new Set(dislikedItems.map((item) => getIngredientKey(item)));
+}
+
 /**
- * Filters & ranks recipes based on what the user has in their pantry ("מה יש לי בבית").
+ * Returns true if the recipe contains any CORE (non-optional) ingredient
+ * that the user marked as disliked ("לא אוהבת").
+ * Optional ingredients that are disliked do NOT block the recipe — they are auto-removed!
  */
-export function rankRecipesByPantry(recipes, pantryItems) {
+export function recipeConflictsWithDislikes(recipe, dislikedSet) {
+  if (!dislikedSet || dislikedSet.size === 0) return false;
+  return recipe.ingredients.some((ing) => {
+    if (ing.optional) return false;
+    return dislikedSet.has(getIngredientKey(ing.name));
+  });
+}
+
+/**
+ * Computes which optional ingredient keys are excluded for a recipe,
+ * combining user's manual X removals and global disliked optional items.
+ */
+export function getExcludedOptionalKeys(recipe, manualExcluded = [], dislikedSet = new Set()) {
+  const manualSet = new Set((manualExcluded || []).map((k) => getIngredientKey(k)));
+  const excluded = new Set();
+
+  for (const ing of recipe.ingredients) {
+    if (!ing.optional) continue;
+    const key = getIngredientKey(ing.name);
+    if (manualSet.has(key) || (dislikedSet && dislikedSet.has(key))) {
+      excluded.add(key);
+    }
+  }
+  return excluded;
+}
+
+/**
+ * Filters & ranks recipes based on what the user has in their pantry ("מה יש לי בבית"),
+ * automatically respecting global disliked ingredients.
+ */
+export function rankRecipesByPantry(recipes, pantryItems, dislikedItems = []) {
   const pantrySet = buildPantrySet(pantryItems);
+  const dislikedSet = buildDislikedSet(dislikedItems);
 
   return recipes
+    .filter((recipe) => !recipeConflictsWithDislikes(recipe, dislikedSet))
     .map((recipe) => {
       const have = [];
       const missing = [];
 
       for (const ing of recipe.ingredients) {
+        const key = getIngredientKey(ing.name);
+        // Skip optional ingredients that user dislikes
+        if (ing.optional && dislikedSet.has(key)) continue;
+
         if (isIngredientInPantry(ing.name, pantrySet)) {
           have.push(ing);
         } else {
@@ -181,7 +229,7 @@ export function rankRecipesByPantry(recipes, pantryItems) {
         }
       }
 
-      const total = recipe.ingredients.length || 1;
+      const total = have.length + missing.length || 1;
       const matchRatio = have.length / total;
 
       return {
@@ -194,7 +242,6 @@ export function rankRecipesByPantry(recipes, pantryItems) {
       };
     })
     .sort((a, b) => {
-      // Prioritize highest match percentage, then fewest missing items, then fastest prep
       if (b.matchPercent !== a.matchPercent) return b.matchPercent - a.matchPercent;
       if (a.missingCount !== b.missingCount) return a.missingCount - b.missingCount;
       return a.recipe.prepMinutes - b.recipe.prepMinutes;
@@ -212,24 +259,36 @@ function toBaseUnit(amount, unit) {
 
 /**
  * Builds the complete smart shopping list from:
- * - Weekly menu recipes (auto-merged & scaled by servings)
+ * - ALL Weekly menu recipes (auto-merged & scaled by servings)
+ * - Respects removed OPTIONAL ingredients (per slot / per recipe / global dislikes)
  * - Pantry items ("כבר בבית")
  * - Checked & dismissed state
  * - Manual shopping items
  */
 export function buildShoppingList(state, recipesById) {
   const pantrySet = buildPantrySet(state.pantryItems);
+  const dislikedSet = buildDislikedSet(state.dislikedIngredients);
   const aggregated = new Map();
+  let plannedMealsCount = 0;
 
   for (const [, entry] of Object.entries(state.weeklyMenu || {})) {
     if (!entry || !entry.recipeId) continue;
     const recipe = recipesById[entry.recipeId];
     if (!recipe) continue;
 
+    plannedMealsCount += 1;
     const servings = entry.servings || recipe.servings || 2;
     const scaled = scaleRecipeIngredients(recipe, servings);
+    const manualExcluded =
+      Array.isArray(entry.excludedIngredients)
+        ? entry.excludedIngredients
+        : state.recipeExcludedOptional?.[recipe.id] || [];
+    const excludedSet = getExcludedOptionalKeys(recipe, manualExcluded, dislikedSet);
 
     for (const ing of scaled) {
+      // Skip removed optional ingredients!
+      if (ing.optional && excludedSet.has(ing.key)) continue;
+
       const key = ing.key;
       const base = toBaseUnit(ing.scaledAmount, ing.unit);
 
@@ -319,6 +378,7 @@ export function buildShoppingList(state, recipesById) {
     allActive,
     atHomeItems: atHomeItems.sort((a, b) => a.name.localeCompare(b.name, 'he')),
     dismissedItems,
+    plannedMealsCount,
     totalActive,
     checkedCount,
     remainingCount,

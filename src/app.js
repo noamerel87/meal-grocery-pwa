@@ -4,6 +4,7 @@ import {
   MEAL_SLOTS,
   QUICK_PANTRY_SUGGESTIONS,
   FILTER_OPTIONS,
+  COMMON_DISLIKE_SUGGESTIONS,
 } from './data/categories.js';
 import { RECIPES } from './data/recipes.js';
 import { createStorageRepository, createDefaultState } from './services/storage.js';
@@ -12,6 +13,9 @@ import {
   getIngredientKey,
   scaleRecipeIngredients,
   buildPantrySet,
+  buildDislikedSet,
+  recipeConflictsWithDislikes,
+  getExcludedOptionalKeys,
   rankRecipesByPantry,
   buildShoppingList,
   getAllKnownIngredients,
@@ -101,6 +105,8 @@ const iosBannerEl = document.getElementById('ios-banner');
 const headerSubtitleEl = document.getElementById('header-subtitle');
 const badgeMenuEl = document.getElementById('badge-menu');
 const badgeShoppingEl = document.getElementById('badge-shopping');
+const badgeDislikesEl = document.getElementById('badge-dislikes');
+const btnOpenDislikesEl = document.getElementById('btn-open-dislikes');
 
 // ============================================================================
 // Helpers
@@ -184,6 +190,18 @@ function updateBadges() {
   } else {
     badgeShoppingEl.classList.add('hidden');
   }
+
+  const dislikeCount = (state.dislikedIngredients || []).length;
+  if (badgeDislikesEl && btnOpenDislikesEl) {
+    if (dislikeCount > 0) {
+      badgeDislikesEl.textContent = String(dislikeCount);
+      badgeDislikesEl.classList.remove('hidden');
+      btnOpenDislikesEl.classList.add('has-items');
+    } else {
+      badgeDislikesEl.classList.add('hidden');
+      btnOpenDislikesEl.classList.remove('has-items');
+    }
+  }
 }
 
 // ============================================================================
@@ -195,8 +213,12 @@ function getFilteredRecipes(mealTypeOverride = null) {
   const filters = state.preferences.filters || [];
   const wantsQuick = filters.includes('quick');
   const dietFilters = filters.filter((f) => f !== 'quick');
+  const dislikedSet = buildDislikedSet(state.dislikedIngredients);
 
   return getAllRecipes().filter((recipe) => {
+    if (recipeConflictsWithDislikes(recipe, dislikedSet)) {
+      return false;
+    }
     if (mealType !== 'both' && !recipe.mealTypes.includes(mealType)) {
       return false;
     }
@@ -286,6 +308,41 @@ function addPantryItem(rawName) {
   return false;
 }
 
+function toggleDislikedItem(rawName) {
+  const canonical = normalizeIngredientName(rawName);
+  if (!canonical) return false;
+  const key = getIngredientKey(canonical);
+  const list = state.dislikedIngredients || [];
+  const idx = list.findIndex((item) => getIngredientKey(item) === key);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    state.dislikedIngredients = list;
+    return false;
+  }
+  state.dislikedIngredients = [...list, canonical];
+  return true;
+}
+
+function addDislikedItem(rawName) {
+  const canonical = normalizeIngredientName(rawName);
+  if (!canonical) return false;
+  const key = getIngredientKey(canonical);
+  const list = state.dislikedIngredients || [];
+  if (list.some((item) => getIngredientKey(item) === key)) return false;
+  state.dislikedIngredients = [...list, canonical];
+  return true;
+}
+
+function getManualExcludedForContext(recipeId, editingSlotKey = null) {
+  if (editingSlotKey && state.weeklyMenu?.[editingSlotKey]) {
+    const entry = state.weeklyMenu[editingSlotKey];
+    if (Array.isArray(entry.excludedIngredients)) {
+      return entry.excludedIngredients;
+    }
+  }
+  return state.recipeExcludedOptional?.[recipeId] || [];
+}
+
 // ============================================================================
 // Editorial Recipe Card Component (Inline & Modal)
 // ============================================================================
@@ -305,6 +362,9 @@ function renderRecipeCardHtml(recipe, options = {}) {
   const multiplier = Math.round((servings / baseServings) * 100) / 100;
   const scaledIngredients = scaleRecipeIngredients(recipe, servings);
   const pantrySet = buildPantrySet(state.pantryItems);
+  const dislikedSet = buildDislikedSet(state.dislikedIngredients);
+  const manualExcluded = getManualExcludedForContext(recipe.id, editingSlotKey);
+  const excludedSet = getExcludedOptionalKeys(recipe, manualExcluded, dislikedSet);
   const heroStyle = getRecipeHeroStyle(recipe);
 
   const dietBadges = recipe.dietTags
@@ -324,26 +384,68 @@ function renderRecipeCardHtml(recipe, options = {}) {
       ? `כמויות מחושבות ×${multiplier}`
       : `לפי המתכון המקורי (${baseServings} מנות)`;
 
+  const activeIngredientsCount = scaledIngredients.filter(
+    (ing) => !(ing.optional && excludedSet.has(ing.key))
+  ).length;
+  const hasOptionalIngredients = scaledIngredients.some((ing) => ing.optional);
+
   const ingredientsHtml = scaledIngredients
     .map((ing) => {
       const inHome = pantrySet.has(ing.key);
+      const isOptional = Boolean(ing.optional);
+      const isExcluded = isOptional && excludedSet.has(ing.key);
+      const autoDisliked = isOptional && dislikedSet.has(ing.key);
+
+      let controlsHtml = '';
+      if (isExcluded) {
+        controlsHtml = autoDisliked
+          ? `<span class="ing-optional-tag">הוסר (לא אוהבת)</span>`
+          : `<button
+               type="button"
+               class="ing-restore-btn"
+               data-action="toggle-optional-ing"
+               data-recipe-id="${recipe.id}"
+               data-key="${escapeHtml(ing.key)}"
+               data-slot-key="${editingSlotKey || ''}"
+             >החזר</button>`;
+      } else {
+        controlsHtml = `
+          <span class="ing-qty">${escapeHtml(ing.formattedQty)}</span>
+          <button
+            type="button"
+            class="ing-home-toggle ${inHome ? 'active' : ''}"
+            data-action="toggle-pantry"
+            data-name="${escapeHtml(ing.canonicalName)}"
+            title="סמן שיש בבית"
+          >
+            ${inHome ? 'יש בבית ✓' : 'יש בבית'}
+          </button>
+          ${
+            isOptional
+              ? `<button
+                   type="button"
+                   class="ing-remove-btn"
+                   data-action="toggle-optional-ing"
+                   data-recipe-id="${recipe.id}"
+                   data-key="${escapeHtml(ing.key)}"
+                   data-slot-key="${editingSlotKey || ''}"
+                   title="הסר רכיב לא עיקרי מהמתכון ומהקניות"
+                   aria-label="הסר ${escapeHtml(ing.canonicalName)}"
+                 >${ICONS.close}</button>`
+              : ''
+          }
+        `;
+      }
+
       return `
-        <li class="ing-row ${inHome ? 'in-pantry' : ''}">
+        <li class="ing-row ${isExcluded ? 'excluded' : inHome ? 'in-pantry' : ''}">
           <div class="ing-name-wrap">
             <span class="ing-dot" aria-hidden="true"></span>
             <span class="ing-name">${escapeHtml(ing.canonicalName)}</span>
+            ${isOptional && !isExcluded ? `<span class="ing-optional-tag">אפשר לוותר</span>` : ''}
           </div>
           <div class="ing-right">
-            <span class="ing-qty">${escapeHtml(ing.formattedQty)}</span>
-            <button
-              type="button"
-              class="ing-home-toggle ${inHome ? 'active' : ''}"
-              data-action="toggle-pantry"
-              data-name="${escapeHtml(ing.canonicalName)}"
-              title="סמן שיש בבית"
-            >
-              ${inHome ? 'יש בבית ✓' : 'יש בבית'}
-            </button>
+            ${controlsHtml}
           </div>
         </li>
       `;
@@ -415,8 +517,8 @@ function renderRecipeCardHtml(recipe, options = {}) {
         <!-- Ingredients -->
         <div>
           <div class="section-header" style="margin-bottom: 10px;">
-            <h3 class="section-title">מצרכים (${scaledIngredients.length})</h3>
-            <span class="section-subtitle">סמנו מה כבר במזווה</span>
+            <h3 class="section-title">מצרכים (${activeIngredientsCount})</h3>
+            <span class="section-subtitle">${hasOptionalIngredients ? 'לחצו ✕ להסרת רכיבים לא עיקריים' : 'סמנו מה כבר במזווה'}</span>
           </div>
           <ul class="ing-list">${ingredientsHtml}</ul>
         </div>
@@ -575,10 +677,21 @@ function renderSuggestScreen() {
     </div>
   `;
 
+  const dislikedCount = (state.dislikedIngredients || []).length;
+  const dislikeBanner =
+    dislikedCount > 0
+      ? `
+        <div class="dislike-banner-inline">
+          <span>מסננים אוטומטית לפי <strong>${dislikedCount}</strong> דברים שאת לא אוהבת</span>
+          <button type="button" class="link-btn" style="color:var(--blush-dark);" data-action="open-dislikes">עריכה</button>
+        </div>
+      `
+      : '';
+
   if (mode === 'pantry') {
-    return `${intro}${modeSwitcher}${renderPantryMode()}`;
+    return `${intro}${modeSwitcher}${dislikeBanner}${renderPantryMode()}`;
   }
-  return `${intro}${modeSwitcher}${renderClassicSuggestMode()}`;
+  return `${intro}${modeSwitcher}${dislikeBanner}${renderClassicSuggestMode()}`;
 }
 
 function renderClassicSuggestMode() {
@@ -734,7 +847,7 @@ function renderPantryMode() {
   const pantrySet = buildPantrySet(state.pantryItems);
   const activeFilters = state.preferences.filters || [];
   const filteredBase = getFilteredRecipes('both');
-  const ranked = rankRecipesByPantry(filteredBase, state.pantryItems);
+  const ranked = rankRecipesByPantry(filteredBase, state.pantryItems, state.dislikedIngredients);
 
   const datalistOptions = getKnownIngredients()
     .map((ing) => `<option value="${escapeHtml(ing)}"></option>`)
@@ -970,6 +1083,11 @@ function renderWeeklyMenuScreen() {
 
         if (recipe) {
           const servings = entry.servings || recipe.servings;
+          const removedCount = getExcludedOptionalKeys(
+            recipe,
+            entry.excludedIngredients || [],
+            buildDislikedSet(state.dislikedIngredients)
+          ).size;
           return `
             <div class="tasting-card slot-${slot.id}">
               <div class="tasting-top">
@@ -1003,7 +1121,7 @@ function renderWeeklyMenuScreen() {
                 data-recipe-id="${recipe.id}"
               >
                 <span class="tasting-recipe-title">${escapeHtml(recipe.title)}</span>
-                <span class="tasting-recipe-meta">${servings} מנות · ${recipe.prepMinutes} דק׳ הכנה</span>
+                <span class="tasting-recipe-meta">${servings} מנות · ${recipe.prepMinutes} דק׳${removedCount > 0 ? ` · ללא ${removedCount} רכיבים` : ''}</span>
               </button>
             </div>
           `;
@@ -1083,7 +1201,7 @@ function renderWeeklyMenuScreen() {
         plannedCount > 0
           ? `
         <button type="button" class="btn btn-primary btn-block" data-action="go-shopping">
-          לרשימת הקניות (${shopping.remainingCount} פריטים לקנייה)
+          הכן רשימת קניות מכל התפריט (${shopping.remainingCount} פריטים מ-${plannedCount} ארוחות)
         </button>
       `
           : ''
@@ -1256,9 +1374,11 @@ function renderShoppingScreen() {
       <h2 class="screen-headline">רשימת קניות חכמה</h2>
       <p class="screen-lead">
         ${
-          shopping.totalActive > 0
-            ? `נשארו ${shopping.remainingCount} פריטים לקנייה · סומנו ${shopping.checkedCount}`
-            : 'מאוחדת אוטומטית מהארוחות שבתפריט השבועי'
+          shopping.plannedMealsCount > 0
+            ? `הוכנה אוטומטית מ-${shopping.plannedMealsCount} ארוחות בתפריט השבועי · נשארו ${shopping.remainingCount} פריטים לקנייה`
+            : shopping.totalActive > 0
+              ? `נשארו ${shopping.remainingCount} פריטים לקנייה · סומנו ${shopping.checkedCount}`
+              : 'הוסיפו ארוחות לתפריט השבועי כדי שנכין עבורכם רשימת קניות מאוחדת'
         }
       </p>
     </div>
@@ -1441,7 +1561,8 @@ function renderModal() {
     const { dayId, slotId } = ui.modal;
     const dayObj = WEEKDAYS.find((d) => d.id === dayId);
     const slotObj = MEAL_SLOTS.find((s) => s.id === slotId);
-    const allRecs = getAllRecipes();
+    const dislikedSet = buildDislikedSet(state.dislikedIngredients);
+    const allRecs = getAllRecipes().filter((r) => !recipeConflictsWithDislikes(r, dislikedSet));
     const matching = allRecs.filter((r) => r.mealTypes.includes(slotId));
     const others = allRecs.filter((r) => !r.mealTypes.includes(slotId));
     const sortedList = [...matching, ...others];
@@ -1584,6 +1705,90 @@ function renderModal() {
 
             <button type="submit" class="btn btn-primary btn-block">שמור בספר המתכונים</button>
           </form>
+        </div>
+      </div>
+    `;
+  } else if (ui.modal.type === 'dislikes') {
+    const dislikedList = state.dislikedIngredients || [];
+    const dislikedSet = buildDislikedSet(dislikedList);
+    const datalistOptions = getKnownIngredients()
+      .map((ing) => `<option value="${escapeHtml(ing)}"></option>`)
+      .join('');
+
+    const quickChipsHtml = COMMON_DISLIKE_SUGGESTIONS.map((item) => {
+      const active = dislikedSet.has(getIngredientKey(item));
+      return `
+        <button
+          type="button"
+          class="chip chip-dislike ${active ? 'active' : ''}"
+          data-action="toggle-dislike"
+          data-name="${escapeHtml(item)}"
+        >
+          ${active ? '✕ ' : ''}${escapeHtml(item)}
+        </button>
+      `;
+    }).join('');
+
+    const quickSet = new Set(COMMON_DISLIKE_SUGGESTIONS.map((i) => getIngredientKey(i)));
+    const customDislikes = dislikedList.filter((i) => !quickSet.has(getIngredientKey(i)));
+    const customHtml =
+      customDislikes.length > 0
+        ? `
+          <div class="chips-wrap" style="margin-top:8px;">
+            ${customDislikes
+              .map(
+                (item) => `
+              <button type="button" class="chip chip-dislike active" data-action="toggle-dislike" data-name="${escapeHtml(item)}">
+                ✕ ${escapeHtml(item)}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        `
+        : '';
+
+    contentHtml = `
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <h2 class="sheet-title">דברים שאני לא אוהבת</h2>
+          <button type="button" class="sheet-close" data-action="close-modal" aria-label="סגור">${ICONS.close}</button>
+        </div>
+        <div class="sheet-body">
+          <div class="card-soft" style="font-size:0.84rem; color:var(--text-secondary); line-height:1.5;">
+            <strong style="color:var(--text);">איך זה עובד?</strong><br/>
+            • אם רכיב שסימנת הוא <strong>עיקרי</strong> במתכון — המתכון יוסתר מההצעות.<br/>
+            • אם הוא <strong>לא עיקרי</strong> (למשל קישוא במוקפץ או זיתים בסלט) — המתכון עדיין יוצע והרכיב יוסר אוטומטית מהמתכון ומהקניות!
+          </div>
+
+          <form id="dislike-add-form" class="pantry-input-row" autocomplete="off">
+            <input
+              type="text"
+              id="dislike-input"
+              class="text-input"
+              list="dislike-ingredients-list"
+              placeholder="הוסיפו רכיב (למשל: פטריות, טונה, קישוא...)"
+              aria-label="הוספת רכיב שלא אוהבים"
+            />
+            <datalist id="dislike-ingredients-list">${datalistOptions}</datalist>
+            <button type="submit" class="btn btn-primary btn-sm" style="flex-shrink:0;">הוסף</button>
+          </form>
+
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <span class="control-label">בחירה מהירה (${dislikedList.length} מסומנים)</span>
+              ${
+                dislikedList.length > 0
+                  ? `<button type="button" class="link-btn" style="color:var(--blush-dark);" data-action="clear-dislikes">נקה הכל</button>`
+                  : ''
+              }
+            </div>
+            <div class="chips-wrap">${quickChipsHtml}</div>
+            ${customHtml}
+          </div>
+
+          <button type="button" class="btn btn-primary btn-block" data-action="close-modal">סיום</button>
         </div>
       </div>
     `;
@@ -1761,6 +1966,62 @@ async function handleAction(actionEl) {
       break;
     }
 
+    case 'open-dislikes': {
+      openModal({ type: 'dislikes' });
+      break;
+    }
+
+    case 'toggle-dislike': {
+      const name = actionEl.dataset.name;
+      const added = toggleDislikedItem(name);
+      ui.suggestedLunchId = null;
+      ui.suggestedDinnerId = null;
+      ui.suggestedSingleId = null;
+      showToast(added ? `"${name}" נוסף ל"לא אוהבת"` : `"${name}" הוסר מ"לא אוהבת"`);
+      await persistAndRender();
+      break;
+    }
+
+    case 'clear-dislikes': {
+      state.dislikedIngredients = [];
+      showToast('רשימת "לא אוהבת" נוקתה');
+      await persistAndRender();
+      break;
+    }
+
+    case 'toggle-optional-ing': {
+      const recipeId = actionEl.dataset.recipeId;
+      const key = actionEl.dataset.key;
+      const slotKey = actionEl.dataset.slotKey;
+
+      const toggleKeyInArray = (arr) => {
+        const list = Array.isArray(arr) ? [...arr] : [];
+        const idx = list.indexOf(key);
+        if (idx >= 0) {
+          list.splice(idx, 1);
+          return { list, removed: false };
+        }
+        list.push(key);
+        return { list, removed: true };
+      };
+
+      let removed = true;
+      if (slotKey && state.weeklyMenu?.[slotKey]) {
+        const res = toggleKeyInArray(state.weeklyMenu[slotKey].excludedIngredients || []);
+        state.weeklyMenu[slotKey].excludedIngredients = res.list;
+        removed = res.removed;
+      } else {
+        if (!state.recipeExcludedOptional) state.recipeExcludedOptional = {};
+        const res = toggleKeyInArray(state.recipeExcludedOptional[recipeId] || []);
+        state.recipeExcludedOptional[recipeId] = res.list;
+        removed = res.removed;
+      }
+
+      showToast(removed ? 'הרכיב הוסר מהמתכון ומרשימת הקניות' : 'הרכיב הוחזר למתכון');
+      await persistAndRender();
+      break;
+    }
+
     case 'open-add-to-menu': {
       openModal({ type: 'pick-slot', recipeId: actionEl.dataset.recipeId });
       break;
@@ -1770,9 +2031,11 @@ async function handleAction(actionEl) {
       const { dayId, slotId, recipeId } = actionEl.dataset;
       const slotKey = getSlotKey(dayId, slotId);
       const servings = getServingsForRecipe(recipeId);
+      const excludedIngredients = [...(state.recipeExcludedOptional?.[recipeId] || [])];
       state.weeklyMenu[slotKey] = {
         recipeId,
         servings,
+        excludedIngredients,
         addedAt: new Date().toISOString(),
       };
       const dayLabel = WEEKDAYS.find((d) => d.id === dayId)?.label || '';
@@ -1822,12 +2085,16 @@ async function handleAction(actionEl) {
       const { dayId, slotId } = actionEl.dataset;
       const slotKey = getSlotKey(dayId, slotId);
       const currentId = state.weeklyMenu?.[slotKey]?.recipeId;
-      const pool = getAllRecipes().filter((r) => r.mealTypes.includes(slotId));
+      const dislikedSet = buildDislikedSet(state.dislikedIngredients);
+      const pool = getAllRecipes().filter(
+        (r) => r.mealTypes.includes(slotId) && !recipeConflictsWithDislikes(r, dislikedSet)
+      );
       const picked = pickRandomRecipe(pool, [currentId]);
       if (picked) {
         state.weeklyMenu[slotKey] = {
           recipeId: picked.id,
           servings: picked.servings,
+          excludedIngredients: [...(state.recipeExcludedOptional?.[picked.id] || [])],
           addedAt: new Date().toISOString(),
         };
         closeModal();
@@ -1839,12 +2106,15 @@ async function handleAction(actionEl) {
 
     case 'autofill-week': {
       const used = new Set(Object.values(state.weeklyMenu).map((e) => e.recipeId));
+      const dislikedSet = buildDislikedSet(state.dislikedIngredients);
       let added = 0;
       for (const day of WEEKDAYS) {
         for (const slot of MEAL_SLOTS) {
           const slotKey = getSlotKey(day.id, slot.id);
           if (state.weeklyMenu[slotKey]) continue;
-          const pool = getAllRecipes().filter((r) => r.mealTypes.includes(slot.id));
+          const pool = getAllRecipes().filter(
+            (r) => r.mealTypes.includes(slot.id) && !recipeConflictsWithDislikes(r, dislikedSet)
+          );
           const fresh = pool.filter((r) => !used.has(r.id));
           const candidates = fresh.length > 0 ? fresh : pool;
           const picked = candidates[Math.floor(Math.random() * candidates.length)];
@@ -1853,6 +2123,7 @@ async function handleAction(actionEl) {
             state.weeklyMenu[slotKey] = {
               recipeId: picked.id,
               servings: picked.servings,
+              excludedIngredients: [...(state.recipeExcludedOptional?.[picked.id] || [])],
               addedAt: new Date().toISOString(),
             };
             added += 1;
@@ -2001,6 +2272,29 @@ document.getElementById('btn-install-info')?.addEventListener('click', () => {
   openModal({ type: 'ios-install' });
 });
 
+btnOpenDislikesEl?.addEventListener('click', () => {
+  openModal({ type: 'dislikes' });
+});
+
+document.getElementById('btn-refresh-app')?.addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  btn.classList.add('spinning');
+  showToast('בודק עדכונים ומרענן...');
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => {})));
+    }
+  } catch {
+    // fallback to plain reload
+  }
+  window.location.reload();
+});
+
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && ui.modal) {
     closeModal();
@@ -2008,6 +2302,21 @@ document.addEventListener('keydown', (event) => {
 });
 
 document.addEventListener('submit', async (event) => {
+  if (event.target.id === 'dislike-add-form') {
+    event.preventDefault();
+    const input = document.getElementById('dislike-input');
+    const raw = input?.value?.trim();
+    if (!raw) return;
+    const added = addDislikedItem(raw);
+    input.value = '';
+    ui.suggestedLunchId = null;
+    ui.suggestedDinnerId = null;
+    ui.suggestedSingleId = null;
+    showToast(added ? `"${normalizeIngredientName(raw)}" נוסף ל"לא אוהבת"` : 'הרכיב כבר מסומן ב"לא אוהבת"');
+    await persistAndRender();
+    return;
+  }
+
   if (event.target.id === 'pantry-add-form') {
     event.preventDefault();
     const input = document.getElementById('pantry-input');

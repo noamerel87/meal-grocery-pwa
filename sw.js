@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ma-ochlim-pwa-v3';
+const CACHE_NAME = 'ma-ochlim-pwa-v4';
 
 const APP_SHELL_ASSETS = [
   './',
@@ -12,6 +12,9 @@ const APP_SHELL_ASSETS = [
   './src/app.js',
   './src/data/categories.js',
   './src/data/recipes.js',
+  './src/data/recipes-meat-fish.js',
+  './src/data/recipes-dairy.js',
+  './src/data/recipes-veggie.js',
   './src/services/storage.js',
   './src/utils/ingredients.js',
   './src/utils/whatsapp.js',

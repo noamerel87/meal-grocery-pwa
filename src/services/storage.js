@@ -29,6 +29,17 @@ export function createDefaultState() {
      */
     pantryItems: [],
     /**
+     * Array of canonical ingredient names the user dislikes ("לא אוהבת").
+     * - Blocks recipes where a disliked item is a CORE ingredient.
+     * - Auto-removes disliked items when they are OPTIONAL in a recipe.
+     */
+    dislikedIngredients: [],
+    /**
+     * Per-recipe map of optional ingredient keys the user explicitly removed via X:
+     * { [recipeId]: string[] }
+     */
+    recipeExcludedOptional: {},
+    /**
      * Manually added shopping list items:
      * Array<{ id: string, name: string, amountText: string, category: string, checked: boolean, createdAt: string }>
      */
@@ -165,6 +176,11 @@ function mergeWithDefaults(raw) {
     ...raw,
     weeklyMenu: raw.weeklyMenu && typeof raw.weeklyMenu === 'object' ? raw.weeklyMenu : {},
     pantryItems: Array.isArray(raw.pantryItems) ? raw.pantryItems : [],
+    dislikedIngredients: Array.isArray(raw.dislikedIngredients) ? raw.dislikedIngredients : [],
+    recipeExcludedOptional:
+      raw.recipeExcludedOptional && typeof raw.recipeExcludedOptional === 'object'
+        ? raw.recipeExcludedOptional
+        : {},
     manualShoppingItems: Array.isArray(raw.manualShoppingItems) ? raw.manualShoppingItems : [],
     checkedAutoItems:
       raw.checkedAutoItems && typeof raw.checkedAutoItems === 'object'

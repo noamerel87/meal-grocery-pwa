@@ -202,6 +202,52 @@ textarea {
   line-height: 1.2;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-dislike-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  transition: all 0.16s ease;
+}
+
+.header-dislike-btn:hover {
+  background: var(--blush-tint);
+  border-color: rgba(201, 143, 132, 0.45);
+  color: var(--blush-dark);
+}
+
+.header-dislike-btn.has-items {
+  background: var(--blush-tint);
+  border-color: rgba(201, 143, 132, 0.45);
+  color: var(--blush-dark);
+}
+
+.dislike-count {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--blush-dark);
+  color: #FFFDFB;
+  font-size: 0.7rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
 .icon-pill-btn {
   width: 40px;
   height: 40px;
@@ -222,6 +268,15 @@ textarea {
 
 .icon-pill-btn:active {
   transform: scale(0.94);
+}
+
+.icon-pill-btn.spinning svg {
+  animation: spinRefresh 0.7s linear infinite;
+}
+
+@keyframes spinRefresh {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* iOS Install Hint Banner */
@@ -853,6 +908,82 @@ textarea {
   padding-inline: 10px;
   margin-block: 2px;
   border-bottom-color: transparent;
+}
+
+.ing-row.excluded {
+  opacity: 0.56;
+  background: rgba(246, 234, 231, 0.48);
+  border-radius: var(--radius-sm);
+  padding-inline: 10px;
+  margin-block: 2px;
+  border-bottom-color: transparent;
+}
+
+.ing-row.excluded .ing-name,
+.ing-row.excluded .ing-qty {
+  text-decoration: line-through;
+}
+
+.ing-optional-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.ing-remove-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-warm);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.ing-remove-btn:hover {
+  background: var(--blush-tint);
+  border-color: rgba(201, 143, 132, 0.55);
+  color: var(--blush-dark);
+}
+
+.ing-restore-btn {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--sage-dark);
+}
+
+.ing-restore-btn:hover {
+  background: var(--sage-tint);
+}
+
+.chip.chip-dislike.active {
+  background: var(--blush-dark);
+  border-color: var(--blush-dark);
+  color: #FFFDFB;
+}
+
+.dislike-banner-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--blush-tint);
+  border: 1px solid rgba(201, 143, 132, 0.3);
+  font-size: 0.82rem;
+  color: var(--blush-dark);
 }
 
 .ing-name-wrap {
