@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F6F2EC" />
+  <meta name="description" content="יועצת ארוחות צהריים וערב ובונת רשימת קניות חכמה בעברית" />
+
+  <!-- iPhone Safari PWA (Add to Home Screen) -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="מה אוכלים?" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+
+  <!-- Editorial Hebrew Serif + Clean Sans Pairing -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;500;600;700&family=Frank+Ruhl+Libre:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./styles.css" />
+  <title>מה אוכלים? — המטבח הביתי והקניות</title>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Botanical Subtle Top Header -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/>
+              <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1 class="brand-title">מה אוכלים?</h1>
+            <p class="brand-subtitle" id="header-subtitle">המדריך היומי למטבח הביתי</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="icon-pill-btn"
+          id="btn-install-info"
+          aria-label="הוספה למסך הבית באייפון"
+          title="הוספה למסך הבית באייפון"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+            <polyline points="16 6 12 2 8 6"/>
+            <line x1="12" y1="2" x2="12" y2="15"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Optional iOS Safari Add-to-Home-Screen Banner -->
+    <div id="ios-banner" class="ios-banner hidden" role="region" aria-label="התקנה באייפון"></div>
+
+    <!-- Main View Container -->
+    <main id="main-content" class="main-content" tabindex="-1"></main>
+
+    <!-- Floating Editorial Pill Navigation -->
+    <nav class="bottom-nav" aria-label="ניווט ראשי">
+      <div class="bottom-nav-inner">
+        <button type="button" class="nav-tab active" data-tab="suggest" aria-current="page">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l1.7 5.2L19 10l-5.3 1.8L12 17l-1.7-5.2L5 10l5.3-1.8L12 3z"/>
+              <path d="M5 3v4M3 5h4M19 17v4M17 19h4"/>
+            </svg>
+          </span>
+          <span class="nav-label">השראה</span>
+        </button>
+
+        <button type="button" class="nav-tab" data-tab="menu">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              <line x1="9" y1="7" x2="16" y2="7"/>
+              <line x1="9" y1="11" x2="14" y2="11"/>
+            </svg>
+            <span class="nav-badge hidden" id="badge-menu">0</span>
+          </span>
+          <span class="nav-label">התפריט</span>
+        </button>
+
+        <button type="button" class="nav-tab" data-tab="shopping">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <path d="M16 10a4 4 0 0 1-8 0"/>
+            </svg>
+            <span class="nav-badge hidden" id="badge-shopping">0</span>
+          </span>
+          <span class="nav-label">קניות</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Modal / Bottom Sheet Root -->
+  <div id="modal-root" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
