@@ -69,6 +69,8 @@ const INGREDIENT_ALIASES = {
   ניוקי: 'ניוקי',
   'צ׳ילי מתוק': 'רוטב צ׳ילי מתוק',
   'חמאת בוטנים': 'חמאת בוטנים',
+  שרימפס: 'שרימפס',
+  'פירות ים': 'שרימפס',
 };
 
 export function normalizeIngredientName(rawName) {
@@ -190,9 +192,9 @@ export function isHighProteinRecipe(recipe) {
     const amt = Number(ing.amount) || 0;
     const unit = ing.unit || '';
 
-    // Lean meat, poultry & fish (~22g protein per 100g)
+    // Lean meat, poultry, fish & shrimp (~22g protein per 100g)
     if (
-      /חזה עוף|פרגיות|עוף טחון|בשר בקר טחון|פילה סלמון|פילה דג לבן/.test(name) &&
+      /חזה עוף|פרגיות|עוף טחון|בשר בקר טחון|פילה סלמון|פילה דג לבן|שרימפס/.test(name) &&
       unit === 'גרם'
     ) {
       proteinGramsTotal += (amt / 100) * 22;
